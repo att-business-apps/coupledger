@@ -29,8 +29,15 @@ Coupledger keeps all its data in one Google Sheet. A small Google Apps Script (`
 ## 5. Try it
 Open the app, choose **Create account**, start a household, add an expense and check that a row appears in the **Entries** tab. Invite your partner with the code or link from Home.
 
+## Emails the app sends
+All emails use a standard branded template (HTML with a plain-text version), come from your Google account, and replies go to `SUPPORT_EMAIL` at the top of `Code.gs`.
+- **Welcome**: after sign-up (turn off with `SEND_WELCOME = false`).
+- **Password reset**: a 6-digit code to type into the app, plus a button for the website. It is valid for 60 minutes and works once. After 5 wrong codes it is cancelled.
+- **Password changed**: a security confirmation.
+The logo in emails is `APP_URL + 'icon-192.png'`, so keep `icon-192.png` next to your web app.
+
 ## Updating the script later
-Paste the new code, then **Deploy > Manage deployments > pencil icon > Version: New version > Deploy**. The URL stays the same.
+Paste the new code, **run `setup` once more** (it adds any new columns), then **Deploy > Manage deployments > pencil icon > Version: New version > Deploy**. The URL stays the same.
 
 ## Keep in mind
 - **Keep the sheet private.** Anyone who can open it can read all the data, including password hashes. Do not share it, and do not edit its tabs by hand while people use the app.
@@ -41,4 +48,4 @@ Paste the new code, then **Deploy > Manage deployments > pencil icon > Version: 
 - **Old data.** Anything stored in Supabase is not moved automatically. Ask for a one-time import if you need it.
 
 ## Tests
-`apps-script/tests/` holds an automated test that runs the real `Code.gs` and the real app client against a stand-in for Google's services (57 checks: sign-up, households, invites, privacy between households, balances, edits, password reset and more). Run it with `node apps-script/tests/test.js`.
+`apps-script/tests/` holds an automated test that runs the real `Code.gs` and the real app client against a stand-in for Google's services (73 checks: sign-up, households, invites, privacy between households, balances, edits, password reset by code, and the emails). Run it with `node apps-script/tests/test.js`.

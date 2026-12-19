@@ -37,10 +37,10 @@
 :root[data-pal=mono] .dual i,:root[data-pal=mono] .wk .pk i{background:linear-gradient(180deg,#7DD3FC,#0EA5E9)}
 :root[data-pal=mono] .dual i{background:linear-gradient(90deg,#0EA5E9,#7DD3FC)}
 :root[data-theme=light]{color-scheme:light}
-:root[data-bg]{--bgo:.16}
-@media (prefers-color-scheme:dark){:root[data-bg]:not([data-theme=light]){--bgo:.5}}
-:root[data-bg][data-theme=dark]{--bgo:.5}
-:root[data-bg] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--moneyimg) center/cover no-repeat;filter:grayscale(1) blur(1.5px) contrast(1.1);opacity:var(--bgo)}
+:root[data-bg=img]{--bgo:.16}
+@media (prefers-color-scheme:dark){:root[data-bg=img]:not([data-theme=light]){--bgo:.5}}
+:root[data-bg=img][data-theme=dark]{--bgo:.5}
+:root[data-bg=img] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--moneyimg) center/cover no-repeat;filter:grayscale(1) blur(1.5px) contrast(1.1);opacity:var(--bgo)}
 :root[data-glass]{--gb:rgba(255,255,255,.65);--gh:rgba(255,255,255,.85)}
 @media (prefers-color-scheme:dark){:root[data-glass]:not([data-theme=light]){--gb:rgba(255,255,255,.14);--gh:rgba(255,255,255,.22)}}
 :root[data-glass][data-theme=dark]{--gb:rgba(255,255,255,.14);--gh:rgba(255,255,255,.22)}
@@ -468,6 +468,13 @@ body.lock .fabw{display:none}
 @media (min-width:600px){.aw{padding:4vh 0}.apanel{border-radius:30px;border-bottom:1px solid rgba(255,255,255,.14);margin-bottom:40px}}
 @media (max-height:660px){.abrand{min-height:150px;padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:14px}.amark{width:64px;height:64px;border-radius:20px}.amark img{width:44px}.aword{margin-top:12px;font-size:27px}.atag{margin-top:8px}.abrand::before,.abrand::after{display:none}}
 @media (prefers-reduced-motion:reduce){.abrand,.apanel,.aseg.sw::before,.aload i{animation:none!important}}
+
+/* soft, theme-aware background */
+:root{--g1:color-mix(in srgb,var(--acc) 14%,transparent);--g2:color-mix(in srgb,var(--out) 12%,transparent);--g3:color-mix(in srgb,var(--hero) 10%,transparent);--g4:color-mix(in srgb,var(--acc) 9%,transparent)}
+:root[data-theme=dark]{--g1:color-mix(in srgb,var(--acc) 42%,transparent);--g2:color-mix(in srgb,var(--out) 24%,transparent);--g3:color-mix(in srgb,var(--hero) 34%,transparent);--g4:color-mix(in srgb,var(--acc) 28%,transparent)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--g1:color-mix(in srgb,var(--acc) 42%,transparent);--g2:color-mix(in srgb,var(--out) 24%,transparent);--g3:color-mix(in srgb,var(--hero) 34%,transparent);--g4:color-mix(in srgb,var(--acc) 28%,transparent)}}
+:root body,:root[data-glass] body{background:radial-gradient(60% 38% at 12% 0%,var(--g1),transparent 72%),radial-gradient(50% 34% at 100% 22%,var(--g2),transparent 72%),radial-gradient(65% 40% at 0% 78%,var(--g3),transparent 72%),radial-gradient(55% 35% at 100% 100%,var(--g4),transparent 72%),var(--bg);background-attachment:fixed}
+:root[data-bg=plain] body,:root[data-bg=plain][data-glass] body{background:var(--bg)}
 </style></head><body>
 <div id="pb"></div><div id="app"></div><div id="sh"></div><div id="dlg"></div><div id="toasts" aria-live="polite"></div>
 <script>
@@ -533,6 +540,7 @@ const sb = (function () {
   var auth = {
     signUp: function (a) { return post({ a: 'signUp', email: a.email, password: a.password, name: a.options && a.options.data && a.options.data.name }).then(function (r) { var x = sessionResult(r); if (!x.error) emit('SIGNED_IN', r.session); return x; }); },
     signInWithPassword: function (a) { return post({ a: 'signIn', email: a.email, password: a.password }).then(function (r) { var x = sessionResult(r); if (!x.error) emit('SIGNED_IN', r.session); return x; }); },
+    resetWithCode: function (email, code, password) { return post({ a: 'resetCode', email: email, code: code, password: password }).then(function (r) { var x = sessionResult(r); if (!x.error) emit('SIGNED_IN', r.session); return x; }); },
     signOut: function () { var tk = sess && sess.access_token; saveSess(null); emit('SIGNED_OUT', null); return (tk ? post({ a: 'signOut', token: tk }) : Promise.resolve()).then(function () { return { error: null }; }); },
     resetPasswordForEmail: function (email, o) { return post({ a: 'forgot', email: email, redirectTo: o && o.redirectTo }).then(function (r) { return { data: {}, error: r.error ? { message: r.error } : null }; }); },
     updateUser: function (a) {
@@ -616,10 +624,10 @@ let U=null,who=null,authed=false,HH=null,MEM=[],ACC=[],BAL=[],ALLC=[],RAW=[],SET
 let loaded=false,err='',stale=false,refreshing=false,again=false,wseq=0,showpb=false,syncedAt=0,sh=null,ferr='',okm='';
 let tab='home',mOff=0,q='',fp='',lim=50,csel='',insDay='',mode=(JOIN0&&!REG)?'up':'in',onb=JOIN0?'join':'create',joinCode=JOIN0,invite=null;
 const busy=new Set(),isB=k=>busy.has(k);
-let THM=(()=>{try{return localStorage.getItem('theme')===null?'dark':localStorage.getItem('theme')}catch(e){return ''}})();
+let THM=(()=>{try{return localStorage.getItem('theme')===null?'':localStorage.getItem('theme')}catch(e){return ''}})();
 const PALS=[['brand','Coupledger','#0D3A71'],['mono','Black & white','#FFFFFF'],['gold','Black & gold','#D4AF37'],['emerald','Black & emerald','#34D399'],['classic','Classic blue','#2563EB']];
 let GL=(()=>{try{return localStorage.getItem('glass')!=='0'}catch(e){return true}})();
-let BG=(()=>{try{return localStorage.getItem('bgimg')!=='0'}catch(e){return true}})();
+let BGM=(()=>{try{const v=localStorage.getItem('bgm');return v==='img'||v==='plain'||v==='soft'?v:'soft'}catch(e){return 'soft'}})();
 let PAL=(()=>{try{const v=localStorage.getItem('pal');return PALS.some(x=>x[0]===v)?v:'brand'}catch(e){return 'brand'}})();
 
 /* ---------- derived data ---------- */
@@ -783,7 +791,9 @@ let undoT=0;function undoBar(msg,fn){let u=document.getElementById('undo');if(u)
 /* ---------- theme ---------- */
 const IC={home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',budget:'<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><path d="M16 14.5h.01"/>',activity:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',insights:'<path d="M5 20V11M12 20V4M19 20v-6"/>',settings:'<path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',plus:'<path d="M12 5v14M5 12h14"/>',out:'<path d="M7 17L17 7M8 7h9v9"/>',inn:'<path d="M17 7L7 17M16 17H7V8"/>'};
 const sv=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+IC[k]+'</svg>';
-function applyTheme(){const r=document.documentElement;if(THM)r.setAttribute('data-theme',THM);else r.removeAttribute('data-theme');r.setAttribute('data-pal',PAL);if(GL)r.setAttribute('data-glass','1');else r.removeAttribute('data-glass');if(BG)r.setAttribute('data-bg','1');else r.removeAttribute('data-bg')}
+function applyTheme(){const r=document.documentElement;if(THM)r.setAttribute('data-theme',THM);else r.removeAttribute('data-theme');r.setAttribute('data-pal',PAL);if(GL)r.setAttribute('data-glass','1');else r.removeAttribute('data-glass');r.setAttribute('data-bg',BGM);
+  const bg=getComputedStyle(r).getPropertyValue('--bg').trim();document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{if(bg)m.setAttribute('content',bg)})}
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(THM==='')applyTheme()})}catch(e){}
 applyTheme();
 function render(){const a=document.activeElement,fid=a&&a.id&&A.contains(a)?a.id:null;let ss=null,se=null;try{if(fid){ss=a.selectionStart;se=a.selectionEnd}}catch(e){}const v={};A.querySelectorAll('input').forEach(i=>{if(i.id)v[i.id]=i.value});render0();for(const k in v){const i=$(k);if(i)i.value=v[k]}pwMeter();const f=fid&&$(fid);if(f){f.focus();try{if(ss!==null)f.setSelectionRange(ss,se)}catch(e){}}spin()}
 
@@ -803,6 +813,12 @@ const aseg=(p,sw,btns)=>'<div class="aseg'+(sw?' sw':'')+'" data-p="'+p+'">'+btn
 function pwMeter(){const m=$('pwm'),p=$('pw');if(!m||!p)return;const v=p.value;let n=0;if(v.length>=8)n++;if(/[a-z]/.test(v)&&/[A-Z]/.test(v))n++;if(/\d/.test(v))n++;if(/[^A-Za-z0-9]/.test(v)||v.length>=12)n++;if(v.length<8)n=Math.min(n,1);if(!v)n=0;m.dataset.n=n;const l=$('pwl');if(l)l.textContent=!v?'Min. 8 characters':v.length<8?'Too short':['Weak','Weak','Okay','Good','Strong'][n]}
 const E=()=>'<div class="err'+(okm?' okm':'')+'" id="err">'+esc(okm||ferr)+'</div>';
 const AFOOT='<div class="afoot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Private to your household</div>';
+function codeV(){return auShell('Check your email','We sent a 6-digit code to '+esc(rc.email)+'. Enter it below and choose a new password.',
+  ifld('lock','<input class="fld" id="rcode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="6-digit code" placeholder="6-digit code">')
+  +ifld('lock','<input class="fld" id="np" type="password" autocomplete="new-password" aria-label="New password" placeholder="New password (min. 8 characters)">')
+  +ifld('lock','<input class="fld" id="np2" type="password" autocomplete="new-password" aria-label="Repeat new password" placeholder="Repeat new password">')
+  +E()+'<button class="go" data-a="rcgo"'+dis('rc')+'>'+L('rc','Please wait…','Reset password')+'</button>'
+  +'<button class="lnk fgt" data-a="rcresend"'+dis('rcs')+'>Send a new code</button><button class="lnk fgt" data-a="rcback">Back to sign in</button>'+AFOOT)}
 function recovV(){return auShell('Set a new password','Choose one you will remember.',
   ifld('lock','<input class="fld" id="np" type="password" autocomplete="new-password" aria-label="New password" placeholder="New password (min. 8 characters)">')
   +ifld('lock','<input class="fld" id="np2" type="password" autocomplete="new-password" aria-label="Repeat new password" placeholder="Repeat new password">')
@@ -869,7 +885,7 @@ function settingsPage(){
     +'<div class="st-sub">Colour theme</div><div class="chips">'+PALS.map(x=>'<button class="chip" aria-pressed="'+(PAL===x[0])+'" data-a="pal" data-v="'+x[0]+'"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+x[2]+';border:1px solid rgba(128,128,128,.6);margin-right:6px"></i>'+x[1]+'</button>').join('')+'</div>'
     +'<div class="st-sub">Mode</div><div class="chips">'+ch('thm','',THM==='','Auto')+ch('thm','light',THM==='light','Light')+ch('thm','dark',THM==='dark','Dark')+'</div>'
     +'<div class="st-sub">Style</div><div class="chips">'+ch('gl','1',GL,'✨ Liquid glass')+ch('gl','0',!GL,'Standard')+'</div>'
-    +'<div class="st-sub">Background</div><div class="chips">'+ch('bg','1',BG,'💸 Money image')+ch('bg','0',!BG,'Plain')+'</div>'
+    +'<div class="st-sub">Background</div><div class="chips">'+ch('bg','soft',BGM==='soft','🌤️ Soft')+ch('bg','img',BGM==='img','💸 Money image')+ch('bg','plain',BGM==='plain','Plain')+'</div>'
     +'<div class="st-sub">Opening animation</div><div class="chips">'+ch('sp','1',sp0,'💸 Money rain')+ch('sp','0',!sp0,'Off')+'</div></div>';
   h+='<div class="st-lb">Account</div><div class="card st-grp">'+row('out','🚪','Sign out',esc(U.email||''))+'</div>';
   return h+'<p class="st-foot">'+(setsRemote?'Entries, budgets and goals sync across your household.':'Budgets, goals and recurring entries are saved on this device only. Run the setup SQL once to share them with your partner.')+'</p>'}
@@ -960,7 +976,7 @@ function cashV(){return '<button class="card cashc" data-a="accts"><div class="i
 /* ---------- main render ---------- */
 function render0(){
   if(!authed){A.innerHTML=auLoad();return}
-  if(!U){A.innerHTML=authV();return}
+  if(!U){A.innerHTML=rc?codeV():authV();return}
   if(recov){A.innerHTML=recovV();return}
   if(err&&!loaded){A.innerHTML='<div class="setup"><h1>Cannot load your data</h1><p class="mute">'+esc(err)+'</p><button class="go" data-a="retry">Try again</button><button class="ghost" data-a="out">Sign out</button></div>';return}
   if(!loaded){A.innerHTML='<div class="top"><div class="sk" style="width:42px;height:42px;border-radius:50%"></div><div class="sk" style="height:34px;width:150px;border-radius:10px"></div></div><div class="sk" style="height:150px;border-radius:24px"></div><div class="wal"><div class="sk" style="height:96px;border-radius:18px"></div><div class="sk" style="height:96px;border-radius:18px"></div></div><div class="sk" style="height:200px;border-radius:18px;margin-top:26px"></div>';return}
@@ -997,7 +1013,7 @@ function render0(){
 /* ---------- sheets ---------- */
 const catChips=(l,cur,z)=>'<div class="chips">'+l.map(c=>'<button class="chip" aria-pressed="'+(cur===c.n)+'" data-a="pick" data-k="cat" data-v="'+esc(c.n)+'"'+z+'>'+esc(c.e)+' '+esc(c.n)+'</button>').join('')+'</div>';
 const acctChips=(l,cur,z,k)=>'<div class="chips">'+l.map(a=>'<button class="chip" aria-pressed="'+(cur===a.id)+'" data-a="pick" data-k="'+k+'" data-v="'+esc(a.id)+'"'+z+'>'+aEmo(a)+' '+esc(a.name)+'</button>').join('')+'</div>';
-let recov=false,hs=0,ign=false,pp=false;
+let recov=false,rc=null,hs=0,ign=false,pp=false;
 function hPush(){try{history.pushState({sh:1},'');hs++}catch(e){}}
 function hPop(){if(hs>0){hs--;ign=true;try{history.back()}catch(e){ign=false}}}
 window.addEventListener('popstate',()=>{if(ign){ign=false;return}if(hs>0)hs--;if(sh){pp=true;close_()}else if(tab!=='home'){tab='home';render()}});
@@ -1070,10 +1086,15 @@ document.addEventListener('click',async ev=>{
   else if(a==='forgot')return run('forgot',async()=>{const email=($('email')&&$('email').value||'').trim();
     if(!email)return fail('Enter your email above, then tap Forgot password.');
     const r=await sb.auth.resetPasswordForEmail(email,{redirectTo:(location.protocol==='https:'&&!/appassets\.androidplatform\.net/.test(location.host))?location.origin+location.pathname:undefined});
-    if(r.error)return fail(em(r.error));okm='If an account exists for that email, a reset link is on its way.';render()});
+    if(r.error)return fail(em(r.error));okm='';rc={email:email};render()});
   else if(a==='setpw')return run('pw',async()=>{const p1=$('np').value,p2=$('np2').value;
     if(p1.length<8)return fail('Use at least 8 characters.');if(p1!==p2)return fail('The two passwords do not match.');
     const r=await sb.auth.updateUser({password:p1});if(r.error)return fail(em(r.error));recov=false;toast('Password updated');render()});
+  else if(a==='rcgo')return run('rc',async()=>{const c=(($('rcode')&&$('rcode').value)||'').replace(/\D/g,''),p1=$('np').value,p2=$('np2').value;
+    if(c.length!==6)return fail('Enter the 6-digit code from the email.');if(p1.length<8)return fail('Use at least 8 characters.');if(p1!==p2)return fail('The two passwords do not match.');
+    const r=await sb.auth.resetWithCode(rc.email,c,p1);if(r.error)return fail(em(r.error));rc=null;okm='';toast('Password updated. You are signed in.');render()});
+  else if(a==='rcresend')return run('rcs',async()=>{const r=await sb.auth.resetPasswordForEmail(rc.email,{});if(r.error)return fail(em(r.error));okm='Sent. If it does not arrive within a minute, check your spam folder.';render()});
+  else if(a==='rcback'){rc=null;okm='';render()}
   else if(a==='mode'){mode=d.v;authAnim=true;render()}
   else if(a==='onb'){onb=d.v;render()}
   else if(a==='retry'){err='';loaded=false;render();refresh()}
@@ -1088,7 +1109,7 @@ document.addEventListener('click',async ev=>{
   else if(a==='cd'){csel=d.v;tab='cat';window.scrollTo(0,0);render()}
   else if(a==='dpick'){insDay=insDay===d.v?'':d.v;render()}
   else if(a==='gl'){GL=d.v==='1';try{localStorage.setItem('glass',GL?'1':'0')}catch(e){}applyTheme();render()}
-  else if(a==='bg'){BG=d.v==='1';try{localStorage.setItem('bgimg',BG?'1':'0')}catch(e){}applyTheme();render()}
+  else if(a==='bg'){BGM=d.v;try{localStorage.setItem('bgm',BGM)}catch(e){}applyTheme();render()}
   else if(a==='sp'){try{localStorage.setItem('splash',d.v)}catch(e){}render()}
   else if(a==='pal'){PAL=d.v;try{localStorage.setItem('pal',PAL)}catch(e){}applyTheme();render()}
   else if(a==='thm'){THM=d.v;try{localStorage.setItem('theme',THM)}catch(e){}applyTheme();render()}

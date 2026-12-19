@@ -1,5 +1,5 @@
 /* ===== Google Sheets backend client: the app data and sign-in client ===== */
-const SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbx7TW8KMS1N_dYZJ86OfZJTcIPINNQf5TcGHbFX1L-zo3w1Cx4L0FPvKWAOTPrDV2394w/exec';
+const SHEETS_API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
 const sb = (function () {
   var SKEY = 'cl-session', subs = [], channels = [], queue = [], timer = 0, pendingRecovery = null;
   function loadSess() { try { var s = JSON.parse(localStorage.getItem(SKEY) || 'null'); return s && s.access_token && s.user ? s : null; } catch (e) { return null; } }
@@ -59,6 +59,7 @@ const sb = (function () {
   var auth = {
     signUp: function (a) { return post({ a: 'signUp', email: a.email, password: a.password, name: a.options && a.options.data && a.options.data.name }).then(function (r) { var x = sessionResult(r); if (!x.error) emit('SIGNED_IN', r.session); return x; }); },
     signInWithPassword: function (a) { return post({ a: 'signIn', email: a.email, password: a.password }).then(function (r) { var x = sessionResult(r); if (!x.error) emit('SIGNED_IN', r.session); return x; }); },
+    resetWithCode: function (email, code, password) { return post({ a: 'resetCode', email: email, code: code, password: password }).then(function (r) { var x = sessionResult(r); if (!x.error) emit('SIGNED_IN', r.session); return x; }); },
     signOut: function () { var tk = sess && sess.access_token; saveSess(null); emit('SIGNED_OUT', null); return (tk ? post({ a: 'signOut', token: tk }) : Promise.resolve()).then(function () { return { error: null }; }); },
     resetPasswordForEmail: function (email, o) { return post({ a: 'forgot', email: email, redirectTo: o && o.redirectTo }).then(function (r) { return { data: {}, error: r.error ? { message: r.error } : null }; }); },
     updateUser: function (a) {

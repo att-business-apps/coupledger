@@ -13,6 +13,10 @@
 
 const APP_URL = 'https://demo.amortree.com/Coupledger/'; // where the web app lives (used in password-reset emails)
 const APP_NAME = 'Coupledger';
+const SUPPORT_EMAIL = 'hi@amortree.com';  // shown in emails; replies go here
+const LOGO_URL = APP_URL + 'icon-192.png'; // logo shown at the top of emails (put icon-192.png next to your web app)
+const SEND_WELCOME = true;                 // send a welcome email after sign-up
+const RESET_MINUTES = 60;                  // how long a reset code / link stays valid
 const SESSION_DAYS = 60;
 const PW_ROUNDS = 600;          // password hashing rounds (iterated HMAC-SHA256)
 const MAX_FAILS = 8, LOCK_MIN = 15;
@@ -21,7 +25,7 @@ const MAX_FAILS = 8, LOCK_MIN = 15;
 const SCHEMA = {
   Users:      { id:'s', email:'s', name:'s', salt:'s', hash:'s', created_at:'s', fails:'n', locked_until:'n' },
   Sessions:   { hash:'s', user_id:'s', expires:'n' },
-  Resets:     { hash:'s', user_id:'s', expires:'n' },
+  Resets:     { hash:'s', user_id:'s', expires:'n', code_hash:'s', tries:'n' },
   Households: { id:'s', name:'s', currency:'s', max_members:'n', created_by:'s', created_at:'s' },
   Members:    { household_id:'s', user_id:'s', display_name:'s', role:'s', joined_at:'s' },
   Invites:    { id:'s', household_id:'s', code:'s', role:'s', created_by:'s', expires_at:'n', accepted_by:'s', accepted_at:'s' },
@@ -37,7 +41,7 @@ const DEFAULT_EXPENSE = [['Groceries','🛒'],['Food','🍽️'],['Bills','💡'
 const DEFAULT_INCOME = [['Salary','💼'],['Payment','💰'],['Other','✨']];
 
 /* ---------------- entry points ---------------- */
-function setup() { Object.keys(SCHEMA).forEach(function (n) { tab_(n); }); secret_(); try { MailApp.getRemainingDailyQuota(); } catch (e) {} return 'Ready'; }
+function setup() { Object.keys(SCHEMA).forEach(function (n) { var sh = tab_(n), cols = Object.keys(SCHEMA[n]); sh.getRange(1, 1, 1, cols.length).setValues([cols]); }); secret_(); try { MailApp.getRemainingDailyQuota(); } catch (e) {} return 'Ready'; }
 
 function doGet() { return out_({ ok: true, app: APP_NAME, note: 'Coupledger API is running. Use the app to talk to it.' }); }
 
@@ -59,6 +63,7 @@ function route_(b) {
     case 'signIn':      return signIn_(ctx, b);
     case 'forgot':      return forgot_(ctx, b);
     case 'recover':     return recover_(ctx, b);
+    case 'resetCode':   return resetCode_(ctx, b);
     case 'signOut':     return signOut_(ctx, b);
     case 'setPassword': return setPassword_(ctx, b);
     case 'q':           return query_(ctx, b);
@@ -167,6 +172,7 @@ function signUp_(ctx, b) {
   if (typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw fail_('Use at least 8 characters for the password.');
   if (userByEmail_(ctx, b.email)) throw fail_('User already registered');
   var salt = uuid_(), u = add_(ctx, 'Users', { id: uuid_(), email: String(b.email).trim().toLowerCase(), name: String(b.name || '').trim().slice(0, 40), salt: salt, hash: hashPw_(b.password, salt), created_at: iso_(ctx.now), fails: 0, locked_until: 0 });
+  if (SEND_WELCOME) sendMail_(u.email, 'Welcome to ' + APP_NAME, welcomeText_(u.name), welcomeHtml_(u.name));
   return { session: sessionFor_(ctx, u) };
 }
 function signIn_(ctx, b) {
@@ -188,15 +194,31 @@ function signOut_(ctx, b) {
 function forgot_(ctx, b) {
   var u = userByEmail_(ctx, b.email);
   if (u) {
-    var token = newToken_(), base = String(b.redirectTo || '').match(/^https:\/\//) ? b.redirectTo : APP_URL;
-    add_(ctx, 'Resets', { hash: sha_(token), user_id: u.id, expires: ctx.now + 36e5 });
-    var link = base + (base.indexOf('?') < 0 ? '?' : '&') + 'reset=' + token;
-    try {
-      MailApp.sendEmail({ to: u.email, name: APP_NAME, subject: APP_NAME + ': reset your password',
-        body: 'Hi' + (u.name ? ' ' + u.name : '') + ',\n\nUse this link to choose a new password (valid for 1 hour):\n' + link + '\n\nIf you did not ask for this, you can ignore this email.' });
-    } catch (e) { /* mail quota reached: the user can try again later */ }
+    var old = rows_(ctx, 'Resets').filter(function (r) { return r.user_id === u.id; });
+    var recent = old.some(function (r) { return r.expires - RESET_MINUTES * 6e4 > ctx.now - 45e3; }); // at most one email every 45 seconds
+    if (!recent) {
+      old.forEach(function (r) { del_(ctx, 'Resets', r); });
+      var token = newToken_(), code = String(parseInt(uuid_().replace(/-/g, '').slice(0, 8), 16) % 900000 + 100000);
+      var base = String(b.redirectTo || '').match(/^https:\/\//) ? b.redirectTo : APP_URL;
+      add_(ctx, 'Resets', { hash: sha_(token), user_id: u.id, expires: ctx.now + RESET_MINUTES * 6e4, code_hash: sha_(code + u.id), tries: 0 });
+      var link = base + (base.indexOf('?') < 0 ? '?' : '&') + 'reset=' + token;
+      sendMail_(u.email, APP_NAME + ' password reset code: ' + code, resetText_(u.name, code, link), resetHtml_(u.name, code, link));
+    }
   }
   return { ok: true }; // same answer whether or not the email exists
+}
+function resetCode_(ctx, b) {
+  var u = userByEmail_(ctx, b.email), bad = fail_('That code is not correct. Check the email and try again.');
+  if (!u) throw bad;
+  var r = rows_(ctx, 'Resets').filter(function (x) { return x.user_id === u.id && x.expires > ctx.now; })[0];
+  if (!r) throw fail_('This code has expired. Ask for a new one.');
+  if (typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw fail_('Use at least 8 characters for the password.');
+  if (r.tries >= 5) { del_(ctx, 'Resets', r); throw fail_('Too many wrong codes. Ask for a new one.'); }
+  if (sha_(String(b.code || '').replace(/\s/g, '') + u.id) !== r.code_hash) { r.tries++; save_(ctx, 'Resets', r); throw bad; }
+  rows_(ctx, 'Resets').filter(function (x) { return x.user_id === u.id; }).forEach(function (x) { del_(ctx, 'Resets', x); });
+  u.salt = uuid_(); u.hash = hashPw_(b.password, u.salt); u.fails = 0; u.locked_until = 0; save_(ctx, 'Users', u);
+  sendMail_(u.email, 'Your ' + APP_NAME + ' password was changed', changedText_(u.name), changedHtml_(u.name));
+  return { session: sessionFor_(ctx, u) };
 }
 function recover_(ctx, b) {
   var h = sha_(String(b.token || '')), r = rows_(ctx, 'Resets').filter(function (x) { return x.hash === h && x.expires > ctx.now; })[0];
@@ -210,6 +232,7 @@ function setPassword_(ctx, b) {
   var u = auth_(ctx, b.token);
   if (typeof b.password !== 'string' || b.password.length < 8 || b.password.length > 200) throw fail_('Use at least 8 characters for the password.');
   u.salt = uuid_(); u.hash = hashPw_(b.password, u.salt); u.fails = 0; u.locked_until = 0; save_(ctx, 'Users', u);
+  sendMail_(u.email, 'Your ' + APP_NAME + ' password was changed', changedText_(u.name), changedHtml_(u.name));
   return { ok: true };
 }
 
@@ -411,6 +434,62 @@ function rpc_(ctx, user, o) {
 function starterAccounts_(ctx, hid, uid) {
   add_(ctx, 'Accounts', { id: uuid_(), household_id: hid, owner_id: uid, name: 'Cash', kind: 'cash', opening_balance_minor: 0, archived: false, created_at: iso_(ctx.now) });
   add_(ctx, 'Accounts', { id: uuid_(), household_id: hid, owner_id: uid, name: 'Bank / UPI', kind: 'bank', opening_balance_minor: 0, archived: false, created_at: iso_(ctx.now) });
+}
+
+/* ---------------- emails: standard, branded templates ---------------- */
+function esc_(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function sendMail_(to, subject, text, html) {
+  try { MailApp.sendEmail({ to: to, subject: subject, body: text, htmlBody: html, name: APP_NAME, replyTo: SUPPORT_EMAIL }); }
+  catch (e) { /* mail quota reached or blocked: the app keeps working */ }
+}
+function layout_(preheader, title, bodyHtml) {
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc_(title) + '</title></head>'
+  + '<body style="margin:0;padding:0;background:#EEF2F7;">'
+  + '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#EEF2F7;">' + esc_(preheader) + '</div>'
+  + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EEF2F7;padding:28px 12px;"><tr><td align="center">'
+  + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">'
+  + '<tr><td align="center" style="padding:0 0 18px;"><img src="' + esc_(LOGO_URL) + '" width="48" height="48" alt="' + esc_(APP_NAME) + '" style="border-radius:12px;vertical-align:middle;background:#ffffff;">'
+  + '<span style="font:700 22px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0D3A71;vertical-align:middle;margin-left:10px;">' + esc_(APP_NAME) + '</span></td></tr>'
+  + '<tr><td style="background:#ffffff;border-radius:16px;padding:34px 32px;font:400 16px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1F2937;box-shadow:0 2px 10px rgba(13,58,113,.08);">'
+  + '<div style="height:4px;width:56px;border-radius:4px;background:#FF6B57;margin:0 0 22px;"></div>'
+  + '<h1 style="margin:0 0 14px;font:700 24px/1.25 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0D3A71;">' + title + '</h1>'
+  + bodyHtml + '</td></tr>'
+  + '<tr><td align="center" style="padding:22px 12px 0;font:400 12.5px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#6B7280;">'
+  + 'Money, together.<br>Questions? Write to <a href="mailto:' + SUPPORT_EMAIL + '" style="color:#0D3A71;">' + SUPPORT_EMAIL + '</a><br>' + esc_(APP_NAME) + ' · Built by amortree</td></tr>'
+  + '</table></td></tr></table></body></html>';
+}
+function button_(href, label) {
+  return '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0;"><tr><td style="background:#FF6B57;border-radius:999px;"><a href="' + esc_(href) + '" style="display:inline-block;padding:14px 28px;font:700 16px/1 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a0b07;text-decoration:none;">' + esc_(label) + '</a></td></tr></table>';
+}
+function greet_(name) { return 'Hi' + (name ? ' ' + esc_(name) : '') + ','; }
+function resetHtml_(name, code, link) {
+  return layout_('Your password reset code is ' + code, 'Reset your password',
+    '<p style="margin:0 0 14px;">' + greet_(name) + '</p><p style="margin:0 0 14px;">We received a request to reset your ' + esc_(APP_NAME) + ' password. Enter this code in the app:</p>'
+    + '<div style="margin:18px 0;padding:18px;text-align:center;background:#F3F6FB;border:1px dashed #B9C7DD;border-radius:12px;font:700 34px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:10px;color:#0D3A71;">' + esc_(code) + '</div>'
+    + '<p style="margin:0 0 6px;">Using the website? You can also open the link instead:</p>' + button_(link, 'Choose a new password')
+    + '<p style="margin:0 0 12px;color:#6B7280;font-size:14px;">The code and link work for ' + RESET_MINUTES + ' minutes and can be used once.</p>'
+    + '<p style="margin:0;color:#6B7280;font-size:14px;">If you did not ask for this, you can safely ignore this email. Your password has not changed.</p>');
+}
+function resetText_(name, code, link) {
+  return 'Hi' + (name ? ' ' + name : '') + ',\n\nWe received a request to reset your ' + APP_NAME + ' password.\n\nYour code: ' + code + '\n\nOr open this link on the website:\n' + link + '\n\nThe code and link work for ' + RESET_MINUTES + ' minutes and can be used once.\nIf you did not ask for this, ignore this email. Your password has not changed.\n\n' + APP_NAME + ' · Money, together.\n' + SUPPORT_EMAIL;
+}
+function welcomeHtml_(name) {
+  return layout_('Welcome to ' + APP_NAME, 'Welcome to ' + esc_(APP_NAME),
+    '<p style="margin:0 0 14px;">' + greet_(name) + '</p><p style="margin:0 0 14px;">Your account is ready. ' + esc_(APP_NAME) + ' is a calm shared ledger for two: see what you both spend, plan the month and save toward goals together.</p>'
+    + '<p style="margin:0 0 6px;"><b>Getting started</b></p><ol style="margin:0 0 14px;padding-left:20px;"><li>Start a household (or join your partner with their invite code).</li><li>Add your first expense or income.</li><li>Set a monthly budget and a savings goal.</li></ol>'
+    + button_(APP_URL, 'Open ' + APP_NAME)
+    + '<p style="margin:0;color:#6B7280;font-size:14px;">Need a hand? Just reply to this email.</p>');
+}
+function welcomeText_(name) {
+  return 'Hi' + (name ? ' ' + name : '') + ',\n\nWelcome to ' + APP_NAME + '. Your account is ready.\n\n1. Start a household (or join your partner with their invite code).\n2. Add your first expense or income.\n3. Set a monthly budget and a savings goal.\n\nOpen the app: ' + APP_URL + '\n\nNeed a hand? Just reply to this email.\n' + SUPPORT_EMAIL;
+}
+function changedHtml_(name) {
+  return layout_('Your password was changed', 'Your password was changed',
+    '<p style="margin:0 0 14px;">' + greet_(name) + '</p><p style="margin:0 0 14px;">This is a confirmation that the password for your ' + esc_(APP_NAME) + ' account was just changed.</p>'
+    + '<p style="margin:0;color:#6B7280;font-size:14px;">If this was not you, reset your password right away from the sign-in screen and write to <a href="mailto:' + SUPPORT_EMAIL + '" style="color:#0D3A71;">' + SUPPORT_EMAIL + '</a>.</p>');
+}
+function changedText_(name) {
+  return 'Hi' + (name ? ' ' + name : '') + ',\n\nThe password for your ' + APP_NAME + ' account was just changed.\n\nIf this was not you, reset your password right away from the sign-in screen and write to ' + SUPPORT_EMAIL + '.';
 }
 
 /* ---------------- housekeeping (optional: add a daily trigger for this function) ---------------- */

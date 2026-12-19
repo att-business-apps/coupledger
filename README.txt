@@ -12,7 +12,7 @@ _headers            Caching rules (Netlify / Cloudflare Pages)
    social share tags and structured data).
 3. Set up the Google Sheets backend (apps-script/SETUP.md), paste its web app URL into app/index.html
    (SHEETS_API_URL), and set APP_URL in apps-script/Code.gs to https://YOUR-ADDRESS/app/
-4. Have privacy.html and terms.html reviewed. Contact: hi@amortree.com. Built by Amortree Tech.
+4. Have privacy.html and terms.html reviewed. Contact: hi@amortree.com. Built by amortree.
 
 Android: the page says "Coming soon" and has no download. When the APK is ready, add it to a
 downloads/ folder and replace the two "Coming soon" blocks in index.html with a download link.
